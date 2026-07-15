@@ -252,7 +252,7 @@ app.get("/", (req, res) => {
         display: flex;
         justify-content: center;
       }
-      form {
+      .form-wrap form {
         display: flex;
         gap: 10px;
         background: var(--card);
@@ -274,7 +274,7 @@ app.get("/", (req, res) => {
         min-width: 0;
       }
       input::placeholder { color: var(--muted); }
-      button[type="submit"] {
+      .form-wrap button[type="submit"] {
         background: var(--accent-g);
         color: #fff;
         border: none;
@@ -287,8 +287,8 @@ app.get("/", (req, res) => {
         white-space: nowrap;
         transition: opacity .2s, transform .15s;
       }
-      button[type="submit"]:hover { opacity: .88; transform: scale(1.03); }
-      button[type="submit"]:active { transform: scale(.97); }
+      .form-wrap button[type="submit"]:hover { opacity: .88; transform: scale(1.03); }
+      .form-wrap button[type="submit"]:active { transform: scale(.97); }
 
       /* ── Main container ── */
       .container {
