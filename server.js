@@ -113,6 +113,12 @@ app.get("/", (req, res) => {
             <div class="url">${site}</div>
             <span class="badge badge-${statusClass}">${s.lastStatus}</span>
           </div>
+          <form method="POST" action="/remove-site" onsubmit="return confirm('Remove ${site} from watchlist?')">
+            <input type="hidden" name="site" value="${site}" />
+            <button type="submit" class="btn-delete" title="Remove site">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+            </button>
+          </form>
         </div>
         <div class="uptime-bar-wrap">
           <div class="uptime-label"><span>Uptime</span><span class="uptime-pct">${uptime}%</span></div>
@@ -387,6 +393,26 @@ app.get("/", (req, res) => {
       .badge-down    { background: rgba(239,68,68,0.12);  color: var(--red);   border:1px solid rgba(239,68,68,0.25); }
       .badge-unknown { background: rgba(245,158,11,0.12); color: var(--yellow);border:1px solid rgba(245,158,11,0.25); }
 
+      /* ── Delete button ── */
+      .btn-delete {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        border: 1px solid rgba(239,68,68,0.2);
+        background: rgba(239,68,68,0.07);
+        color: #ef4444;
+        cursor: pointer;
+        transition: background .18s, border-color .18s, transform .15s;
+        padding: 0;
+        margin-left: auto;
+      }
+      .btn-delete:hover  { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.45); transform: scale(1.08); }
+      .btn-delete:active { transform: scale(.93); }
+
       /* ── Uptime bar ── */
       .uptime-bar-wrap { margin-bottom: 18px; }
       .uptime-label {
@@ -589,6 +615,18 @@ app.post("/add-site", (req, res) => {
     // Immediate first check
     checkSite(url);
   }
+
+  res.redirect("/");
+});
+
+// Remove site
+app.post("/remove-site", (req, res) => {
+  const raw = req.body.site.trim();
+  const url = raw.startsWith("http") ? raw : `https://${raw}`;
+
+  sites = sites.filter(s => s !== url);
+  delete stats[url];
+  delete prevStatus[url];
 
   res.redirect("/");
 });
