@@ -2,6 +2,7 @@
 require('dotenv').config();
 const express = require("express");
 const axios = require("axios");
+const net = require("net");
 const fs = require("fs");
 const bodyParser = require("body-parser");
 
@@ -47,6 +48,11 @@ let sites = [];
 let stats = {};
 let prevStatus = {}; // track previous status for transition alerts
 
+// VPS in-memory storage
+let vpsList = [];
+let vpsStats = {};
+let vpsPrevStatus = {};
+
 // Check a single site
 async function checkSite(site) {
   const start = Date.now();
@@ -83,9 +89,55 @@ async function checkSite(site) {
   }
 }
 
+// Check a single VPS via TCP socket on port 22
+function checkVPS(ip) {
+  const start = Date.now();
+  const time = new Date().toLocaleTimeString();
+  vpsStats[ip].total++;
+
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let settled = false;
+
+    function finish(status) {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      const ms = Date.now() - start;
+
+      if (status === "ONLINE") {
+        if (vpsPrevStatus[ip] === "OFFLINE") {
+          sendTelegram(`🟢 <b>VPS RECOVERED</b>\n🖥️ ${ip}\nSSH responded in ${ms}ms`);
+        }
+        vpsPrevStatus[ip] = "ONLINE";
+        vpsStats[ip].lastStatus = "ONLINE";
+        vpsStats[ip].lastResponse = `${ms}ms`;
+        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH ONLINE (${ms}ms)\n`);
+      } else {
+        vpsStats[ip].failures++;
+        if (vpsPrevStatus[ip] !== "OFFLINE") {
+          sendTelegram(`🚨 <b>VPS SSH DOWN</b>\n🖥️ ${ip}\nDetected at ${time}`);
+        }
+        vpsPrevStatus[ip] = "OFFLINE";
+        vpsStats[ip].lastStatus = "OFFLINE";
+        vpsStats[ip].lastResponse = "N/A";
+        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH OFFLINE\n`);
+      }
+      resolve();
+    }
+
+    socket.setTimeout(8000);
+    socket.on("connect", () => finish("ONLINE"));
+    socket.on("timeout", () => finish("OFFLINE"));
+    socket.on("error", () => finish("OFFLINE"));
+    socket.connect(22, ip);
+  });
+}
+
 // Run checks every 10 seconds
 setInterval(() => {
   sites.forEach(site => checkSite(site));
+  vpsList.forEach(ip => checkVPS(ip));
 }, 10000);
 
 // Dashboard
@@ -142,6 +194,58 @@ app.get("/", (req, res) => {
     `;
   }
 
+  // VPS cards
+  let vpsCards = "";
+  for (let ip of vpsList) {
+    const v = vpsStats[ip];
+    const uptime = v.total
+      ? (((v.total - v.failures) / v.total) * 100).toFixed(2)
+      : "0.00";
+
+    const statusClass =
+      v.lastStatus === "ONLINE"
+        ? "up"
+        : v.lastStatus === "OFFLINE"
+        ? "down"
+        : "unknown";
+
+    vpsCards += `
+      <div class="card card-vps" data-status="${statusClass}">
+        <div class="card-header">
+          <div class="site-icon">${statusClass === 'up' ? '🖥️' : statusClass === 'down' ? '💀' : '🔄'}</div>
+          <div class="site-info">
+            <div class="url">${ip} <span class="vps-tag">SSH :22</span></div>
+            <span class="badge badge-${statusClass}">${v.lastStatus}</span>
+          </div>
+          <form method="POST" action="/remove-vps" onsubmit="return confirm('Remove VPS ${ip} from watchlist?')">
+            <input type="hidden" name="ip" value="${ip}" />
+            <button type="submit" class="btn-delete" title="Remove VPS">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+            </button>
+          </form>
+        </div>
+        <div class="uptime-bar-wrap">
+          <div class="uptime-label"><span>Uptime</span><span class="uptime-pct">${uptime}%</span></div>
+          <div class="uptime-bar"><div class="uptime-fill uptime-${statusClass}" style="width:${uptime}%"></div></div>
+        </div>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <div class="meta-label">Response</div>
+            <div class="meta-value">${v.lastResponse}</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Checks</div>
+            <div class="meta-value">${v.total}</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Failures</div>
+            <div class="meta-value ${statusClass === 'down' ? 'text-danger' : ''}">${v.failures}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   const html = `
   <!DOCTYPE html>
   <html lang="en">
@@ -163,6 +267,8 @@ app.get("/", (req, res) => {
         --border:    rgba(255,255,255,0.06);
         --accent:    #3b82f6;
         --accent-g:  linear-gradient(135deg,#3b82f6,#8b5cf6);
+        --purple:    #a855f7;
+        --purple-g:  linear-gradient(135deg,#8b5cf6,#d946ef);
         --green:     #22c55e;
         --red:       #ef4444;
         --yellow:    #f59e0b;
@@ -263,7 +369,7 @@ app.get("/", (req, res) => {
         width: 100%;
         box-shadow: 0 4px 32px rgba(0,0,0,0.35);
       }
-      input[type="text"], input[name="site"] {
+      input[type="text"], input[name="site"], input[name="ip"] {
         flex: 1;
         background: transparent;
         border: none;
@@ -463,6 +569,33 @@ app.get("/", (req, res) => {
       }
       .text-danger { color: var(--red); }
 
+      /* ── VPS card purple accent ── */
+      .card-vps[data-status="up"]      { border-left: 3px solid var(--purple); }
+      .card-vps[data-status="down"]    { border-left: 3px solid var(--red); }
+      .card-vps[data-status="unknown"] { border-left: 3px solid var(--yellow); }
+      .card-vps::before {
+        background: radial-gradient(ellipse at top left, rgba(168,85,247,0.06), transparent 70%) !important;
+      }
+      .vps-tag {
+        display: inline-block;
+        font-size: .62rem;
+        font-weight: 700;
+        letter-spacing: .6px;
+        text-transform: uppercase;
+        background: rgba(168,85,247,0.12);
+        color: var(--purple);
+        border: 1px solid rgba(168,85,247,0.25);
+        border-radius: 6px;
+        padding: 1px 6px;
+        margin-left: 6px;
+        vertical-align: middle;
+      }
+
+      /* ── VPS form button ── */
+      .btn-vps {
+        background: var(--purple-g) !important;
+      }
+
       /* ── Empty state ── */
       .empty {
         grid-column: 1/-1;
@@ -512,11 +645,17 @@ app.get("/", (req, res) => {
 
     <div class="hero">
       <h1>Uptime Monitor</h1>
-      <p>Real-time availability tracking for your services</p>
+      <p>Real-time availability tracking for your services & servers</p>
       <div class="form-wrap">
         <form method="POST" action="/add-site">
           <input name="site" placeholder="https://your-service.com" required />
           <button type="submit">+ Add Site</button>
+        </form>
+      </div>
+      <div class="form-wrap" style="margin-top:12px;">
+        <form method="POST" action="/add-vps">
+          <input name="ip" placeholder="VPS public IP  (e.g. 4.222.216.80)" required />
+          <button type="submit" class="btn-vps">🖥️ Add VPS</button>
         </form>
       </div>
     </div>
@@ -533,6 +672,21 @@ app.get("/", (req, res) => {
             <div class="empty-icon">📡</div>
             <h3>No sites monitored yet</h3>
             <p>Add a URL above to start tracking uptime.</p>
+          </div>
+        `}
+      </div>
+
+      <div class="section-header">
+        <div class="section-title">🖥️ VPS / SSH Monitors</div>
+        <div class="count-pill" style="color:var(--purple);background:rgba(168,85,247,0.1);border-color:rgba(168,85,247,0.2);">${vpsList.length} server${vpsList.length !== 1 ? 's' : ''}</div>
+      </div>
+
+      <div class="grid">
+        ${vpsCards || `
+          <div class="empty">
+            <div class="empty-icon">🖥️</div>
+            <h3>No VPS monitored yet</h3>
+            <p>Add a public IP above to check SSH (port 22) availability.</p>
           </div>
         `}
       </div>
@@ -627,6 +781,38 @@ app.post("/remove-site", (req, res) => {
   sites = sites.filter(s => s !== url);
   delete stats[url];
   delete prevStatus[url];
+
+  res.redirect("/");
+});
+
+// Add VPS
+app.post("/add-vps", (req, res) => {
+  const ip = req.body.ip.trim();
+
+  if (ip && !vpsList.includes(ip)) {
+    vpsList.push(ip);
+    vpsStats[ip] = {
+      total: 0,
+      failures: 0,
+      lastStatus: "UNKNOWN",
+      lastResponse: "N/A",
+    };
+    vpsPrevStatus[ip] = "UNKNOWN";
+
+    // Immediate first check
+    checkVPS(ip);
+  }
+
+  res.redirect("/");
+});
+
+// Remove VPS
+app.post("/remove-vps", (req, res) => {
+  const ip = req.body.ip.trim();
+
+  vpsList = vpsList.filter(v => v !== ip);
+  delete vpsStats[ip];
+  delete vpsPrevStatus[ip];
 
   res.redirect("/");
 });
