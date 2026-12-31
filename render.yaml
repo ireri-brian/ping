@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: pingwatch
+    env: node
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: TELEGRAM_TOKEN
+        sync: false        # set manually in Render dashboard — never committed to git
+      - key: TELEGRAM_CHAT_ID
+        sync: false        # set manually in Render dashboard — never committed to git
+      - key: PORT
+        value: 3000
