@@ -49,12 +49,8 @@ rl.question("Enter website URLs (comma separated): ", (siteInput) => {
     vpsStats[ip] = {
       total: 0,
       failures: 0,
-<<<<<<< HEAD
       lastStatus: "UNKNOWN",
       wasDown: false
-=======
-      lastStatus: "UNKNOWN"
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
     };
   });
 
@@ -96,20 +92,14 @@ rl.question("Enter website URLs (comma separated): ", (siteInput) => {
     console.log(`Uptime: ${uptime}%\n`);
   }
 
-<<<<<<< HEAD
   // Function to check a VPS via TCP port 22
   async function checkVPS(ip) {
-=======
-  // Function to check a single VPS via TCP port 22
-  function checkVPS(ip) {
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
     const start = Date.now();
     const time = new Date().toLocaleTimeString();
     vpsStats[ip].total++;
 
     return new Promise((resolve) => {
       const socket = new net.Socket();
-<<<<<<< HEAD
       socket.setTimeout(8000);
 
       socket.on("connect", () => {
@@ -172,44 +162,6 @@ rl.question("Enter website URLs (comma separated): ", (siteInput) => {
         resolve();
       });
 
-=======
-      let settled = false;
-
-      function finish(status) {
-        if (settled) return;
-        settled = true;
-        socket.destroy();
-        const ms = Date.now() - start;
-
-        if (status === "ONLINE") {
-          if (vpsStats[ip].lastStatus === "OFFLINE") {
-            console.log(`\x1b[32m🟢 VPS RECOVERED: ${ip}\x1b[0m`);
-            if (bot) bot.sendMessage(TELEGRAM_CHAT_ID, `🟢 VPS RECOVERED: ${ip} (SSH)`);
-          }
-          vpsStats[ip].lastStatus = "ONLINE";
-          console.log(`[${time}] 🖥️  ${ip} ✅ SSH ONLINE (${ms}ms)`);
-          fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH ONLINE (${ms}ms)\n`);
-        } else {
-          vpsStats[ip].failures++;
-          if (vpsStats[ip].lastStatus !== "OFFLINE") {
-            console.log(`\x1b[31m🚨 VPS SSH DOWN: ${ip}\x1b[0m`);
-            if (bot) bot.sendMessage(TELEGRAM_CHAT_ID, `🚨 VPS SSH DOWN: ${ip}`);
-          }
-          vpsStats[ip].lastStatus = "OFFLINE";
-          console.log(`[${time}] 🖥️  ${ip} ❌ SSH OFFLINE`);
-          fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH OFFLINE\n`);
-        }
-
-        const uptime = ((vpsStats[ip].total - vpsStats[ip].failures) / vpsStats[ip].total * 100).toFixed(2);
-        console.log(`VPS Uptime: ${uptime}%\n`);
-        resolve();
-      }
-
-      socket.setTimeout(8000);
-      socket.on("connect", () => finish("ONLINE"));
-      socket.on("timeout", () => finish("OFFLINE"));
-      socket.on("error", () => finish("OFFLINE"));
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
       socket.connect(22, ip);
     });
   }
@@ -242,7 +194,6 @@ rl.question("Enter website URLs (comma separated): ", (siteInput) => {
       `;
     }
 
-<<<<<<< HEAD
     // VPS stats
     for (let ip in vpsStats) {
       const uptime = ((vpsStats[ip].total - vpsStats[ip].failures) / vpsStats[ip].total * 100 || 0).toFixed(2);
@@ -254,21 +205,6 @@ rl.question("Enter website URLs (comma separated): ", (siteInput) => {
         <p>Uptime: ${uptime}%</p>
         <hr>
       `;
-=======
-    if (vpsList.length > 0) {
-      html += "<h2>🖥️ VPS / SSH Monitors</h2>";
-      for (let ip in vpsStats) {
-        const uptime = ((vpsStats[ip].total - vpsStats[ip].failures) / vpsStats[ip].total * 100 || 0).toFixed(2);
-        html += `
-          <h3>🖥️ ${ip} (SSH :22)</h3>
-          <p>Status: ${vpsStats[ip].lastStatus}</p>
-          <p>Total Checks: ${vpsStats[ip].total}</p>
-          <p>Failures: ${vpsStats[ip].failures}</p>
-          <p>Uptime: ${uptime}%</p>
-          <hr>
-        `;
-      }
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
     }
 
     res.send(html);
@@ -278,10 +214,6 @@ rl.question("Enter website URLs (comma separated): ", (siteInput) => {
     console.log("\x1b[36m🌐 Dashboard running at http://localhost:3000\x1b[0m");
   });
 
-<<<<<<< HEAD
   }); // end VPS question
 }); // end site question
-=======
-  }); // end VPS prompt
-}); // end site prompt
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
+

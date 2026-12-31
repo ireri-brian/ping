@@ -53,10 +53,6 @@ let vpsList = [];
 let vpsStats = {};
 let vpsPrevStatus = {};
 
-// VPS storage (SSH port checks)
-let vpsList = [];
-let vpsStats = {};
-
 // Check a single site
 async function checkSite(site) {
   const start = Date.now();
@@ -93,20 +89,14 @@ async function checkSite(site) {
   }
 }
 
-<<<<<<< HEAD
 // Check a single VPS via TCP port 22 (SSH)
 async function checkVPS(ip) {
-=======
-// Check a single VPS via TCP socket on port 22
-function checkVPS(ip) {
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
   const start = Date.now();
   const time = new Date().toLocaleTimeString();
   vpsStats[ip].total++;
 
   return new Promise((resolve) => {
     const socket = new net.Socket();
-<<<<<<< HEAD
     socket.setTimeout(8000);
 
     socket.on("connect", () => {
@@ -145,41 +135,6 @@ function checkVPS(ip) {
       resolve();
     });
 
-=======
-    let settled = false;
-
-    function finish(status) {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      const ms = Date.now() - start;
-
-      if (status === "ONLINE") {
-        if (vpsPrevStatus[ip] === "OFFLINE") {
-          sendTelegram(`🟢 <b>VPS RECOVERED</b>\n🖥️ ${ip}\nSSH responded in ${ms}ms`);
-        }
-        vpsPrevStatus[ip] = "ONLINE";
-        vpsStats[ip].lastStatus = "ONLINE";
-        vpsStats[ip].lastResponse = `${ms}ms`;
-        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH ONLINE (${ms}ms)\n`);
-      } else {
-        vpsStats[ip].failures++;
-        if (vpsPrevStatus[ip] !== "OFFLINE") {
-          sendTelegram(`🚨 <b>VPS SSH DOWN</b>\n🖥️ ${ip}\nDetected at ${time}`);
-        }
-        vpsPrevStatus[ip] = "OFFLINE";
-        vpsStats[ip].lastStatus = "OFFLINE";
-        vpsStats[ip].lastResponse = "N/A";
-        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH OFFLINE\n`);
-      }
-      resolve();
-    }
-
-    socket.setTimeout(8000);
-    socket.on("connect", () => finish("ONLINE"));
-    socket.on("timeout", () => finish("OFFLINE"));
-    socket.on("error", () => finish("OFFLINE"));
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
     socket.connect(22, ip);
   });
 }
@@ -208,7 +163,6 @@ app.get("/", (req, res) => {
         : "unknown";
 
     cards += `
-<<<<<<< HEAD
       <div class="card">
         <div class="badge">🌐 HTTP</div>
         <div class="url">${site}</div>
@@ -217,92 +171,6 @@ app.get("/", (req, res) => {
         <div class="meta">Checks: ${s.total}</div>
         <div class="meta">Failures: ${s.failures}</div>
         <div class="meta">Uptime: ${uptime}%</div>
-=======
-      <div class="card" data-status="${statusClass}">
-        <div class="card-header">
-          <div class="site-icon">${statusClass === 'up' ? '🟢' : statusClass === 'down' ? '🔴' : '🟡'}</div>
-          <div class="site-info">
-            <div class="url">${site}</div>
-            <span class="badge badge-${statusClass}">${s.lastStatus}</span>
-          </div>
-          <form method="POST" action="/remove-site" onsubmit="return confirm('Remove ${site} from watchlist?')">
-            <input type="hidden" name="site" value="${site}" />
-            <button type="submit" class="btn-delete" title="Remove site">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-            </button>
-          </form>
-        </div>
-        <div class="uptime-bar-wrap">
-          <div class="uptime-label"><span>Uptime</span><span class="uptime-pct">${uptime}%</span></div>
-          <div class="uptime-bar"><div class="uptime-fill uptime-${statusClass}" style="width:${uptime}%"></div></div>
-        </div>
-        <div class="meta-grid">
-          <div class="meta-item">
-            <div class="meta-label">Response</div>
-            <div class="meta-value">${s.lastResponse}</div>
-          </div>
-          <div class="meta-item">
-            <div class="meta-label">Checks</div>
-            <div class="meta-value">${s.total}</div>
-          </div>
-          <div class="meta-item">
-            <div class="meta-label">Failures</div>
-            <div class="meta-value ${statusClass === 'down' ? 'text-danger' : ''}">${s.failures}</div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // VPS cards
-  let vpsCards = "";
-  for (let ip of vpsList) {
-    const v = vpsStats[ip];
-    const uptime = v.total
-      ? (((v.total - v.failures) / v.total) * 100).toFixed(2)
-      : "0.00";
-
-    const statusClass =
-      v.lastStatus === "ONLINE"
-        ? "up"
-        : v.lastStatus === "OFFLINE"
-        ? "down"
-        : "unknown";
-
-    vpsCards += `
-      <div class="card card-vps" data-status="${statusClass}">
-        <div class="card-header">
-          <div class="site-icon">${statusClass === 'up' ? '🖥️' : statusClass === 'down' ? '💀' : '🔄'}</div>
-          <div class="site-info">
-            <div class="url">${ip} <span class="vps-tag">SSH :22</span></div>
-            <span class="badge badge-${statusClass}">${v.lastStatus}</span>
-          </div>
-          <form method="POST" action="/remove-vps" onsubmit="return confirm('Remove VPS ${ip} from watchlist?')">
-            <input type="hidden" name="ip" value="${ip}" />
-            <button type="submit" class="btn-delete" title="Remove VPS">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-            </button>
-          </form>
-        </div>
-        <div class="uptime-bar-wrap">
-          <div class="uptime-label"><span>Uptime</span><span class="uptime-pct">${uptime}%</span></div>
-          <div class="uptime-bar"><div class="uptime-fill uptime-${statusClass}" style="width:${uptime}%"></div></div>
-        </div>
-        <div class="meta-grid">
-          <div class="meta-item">
-            <div class="meta-label">Response</div>
-            <div class="meta-value">${v.lastResponse}</div>
-          </div>
-          <div class="meta-item">
-            <div class="meta-label">Checks</div>
-            <div class="meta-value">${v.total}</div>
-          </div>
-          <div class="meta-item">
-            <div class="meta-label">Failures</div>
-            <div class="meta-value ${statusClass === 'down' ? 'text-danger' : ''}">${v.failures}</div>
-          </div>
-        </div>
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
       </div>
     `;
   }
@@ -608,7 +476,6 @@ app.get("/", (req, res) => {
       .btn-delete:hover  { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.45); transform: scale(1.08); }
       .btn-delete:active { transform: scale(.93); }
 
-<<<<<<< HEAD
       .badge {
         display: inline-block;
         padding: 3px 10px;
@@ -632,122 +499,10 @@ app.get("/", (req, res) => {
 
       .meta { font-size: 14px; opacity: 0.9; }
       footer { text-align: center; margin-top: 25px; font-size: 12px; opacity: 0.6; }
-=======
-      /* ── Uptime bar ── */
-      .uptime-bar-wrap { margin-bottom: 18px; }
-      .uptime-label {
-        display: flex;
-        justify-content: space-between;
-        font-size: .72rem;
-        color: var(--muted);
-        margin-bottom: 6px;
-        font-weight: 500;
-      }
-      .uptime-pct { font-weight: 700; color: var(--text); }
-      .uptime-bar {
-        height: 5px;
-        background: rgba(255,255,255,0.06);
-        border-radius: 10px;
-        overflow: hidden;
-      }
-      .uptime-fill {
-        height: 100%;
-        border-radius: 10px;
-        transition: width 1s ease;
-      }
-      .uptime-up      { background: linear-gradient(90deg, #16a34a, #22c55e); }
-      .uptime-down    { background: linear-gradient(90deg, #b91c1c, #ef4444); }
-      .uptime-unknown { background: linear-gradient(90deg, #b45309, #f59e0b); }
-
-      /* ── Meta grid ── */
-      .meta-grid {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 10px;
-        padding-top: 14px;
-        border-top: 1px solid var(--border);
-      }
-      .meta-item { text-align: center; }
-      .meta-label {
-        font-size: .65rem;
-        text-transform: uppercase;
-        letter-spacing: .8px;
-        color: var(--muted);
-        margin-bottom: 4px;
-        font-weight: 500;
-      }
-      .meta-value {
-        font-size: .88rem;
-        font-weight: 700;
-        color: var(--text);
-      }
-      .text-danger { color: var(--red); }
-
-      /* ── VPS card purple accent ── */
-      .card-vps[data-status="up"]      { border-left: 3px solid var(--purple); }
-      .card-vps[data-status="down"]    { border-left: 3px solid var(--red); }
-      .card-vps[data-status="unknown"] { border-left: 3px solid var(--yellow); }
-      .card-vps::before {
-        background: radial-gradient(ellipse at top left, rgba(168,85,247,0.06), transparent 70%) !important;
-      }
-      .vps-tag {
-        display: inline-block;
-        font-size: .62rem;
-        font-weight: 700;
-        letter-spacing: .6px;
-        text-transform: uppercase;
-        background: rgba(168,85,247,0.12);
-        color: var(--purple);
-        border: 1px solid rgba(168,85,247,0.25);
-        border-radius: 6px;
-        padding: 1px 6px;
-        margin-left: 6px;
-        vertical-align: middle;
-      }
-
-      /* ── VPS form button ── */
-      .btn-vps {
-        background: var(--purple-g) !important;
-      }
-
-      /* ── Empty state ── */
-      .empty {
-        grid-column: 1/-1;
-        text-align: center;
-        padding: 70px 20px;
-        color: var(--muted);
-      }
-      .empty-icon { font-size: 2.8rem; margin-bottom: 14px; opacity:.6; }
-      .empty h3 { font-size: 1rem; font-weight: 600; margin-bottom: 6px; color:#94a3b8; }
-      .empty p  { font-size: .85rem; }
-
-      /* ── Footer ── */
-      footer {
-        text-align: center;
-        padding: 24px 20px;
-        border-top: 1px solid var(--border);
-        font-size: .75rem;
-        color: var(--muted);
-        letter-spacing: .3px;
-      }
-      footer span { color: var(--accent); font-weight: 600; }
-      /* alert badge in navbar */
-      .alert-badge {
-        font-size: 0.72rem;
-        font-weight: 600;
-        border-radius: 20px;
-        padding: 4px 12px;
-        letter-spacing: .3px;
-        border: 1px solid;
-      }
-      .alert-badge.on  { color:#22c55e; background:rgba(34,197,94,0.1);  border-color:rgba(34,197,94,0.25); }
-      .alert-badge.off { color:var(--muted); background:rgba(255,255,255,0.04); border-color:var(--border); }
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
     </style>
   </head>
   <body>
 
-<<<<<<< HEAD
     <div style="display:flex; justify-content:center; gap:15px; flex-wrap:wrap; margin-bottom:25px;">
       <form method="POST" action="/add-site" style="display:flex; gap:10px; margin:0;">
         <input name="site" placeholder="https://example.com" required />
@@ -764,119 +519,6 @@ app.get("/", (req, res) => {
     </div>
 
     <footer>Auto-refresh every 10 seconds &bull; Sites checked via HTTP &bull; VPS checked via SSH port 22</footer>
-=======
-    <nav class="navbar">
-      <div class="brand">
-        <div class="brand-dot"></div>
-        PingWatch
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <div class="alert-badge ${tgToken ? 'on' : 'off'}">${tgToken ? '🔔 Alerts ON' : '🔕 Alerts OFF'}</div>
-        <div id="refreshBadge" class="refresh-badge">⟳ Refresh in 10s</div>
-      </div>
-    </nav>
-
-    <div class="hero">
-      <h1>Uptime Monitor</h1>
-      <p>Real-time availability tracking for your services & servers</p>
-      <div class="form-wrap">
-        <form method="POST" action="/add-site">
-          <input name="site" placeholder="https://your-service.com" required />
-          <button type="submit">+ Add Site</button>
-        </form>
-      </div>
-      <div class="form-wrap" style="margin-top:12px;">
-        <form method="POST" action="/add-vps">
-          <input name="ip" placeholder="VPS public IP  (e.g. 4.222.216.80)" required />
-          <button type="submit" class="btn-vps">🖥️ Add VPS</button>
-        </form>
-      </div>
-    </div>
-
-    <div class="container">
-      <div class="section-header">
-        <div class="section-title">Monitored Sites</div>
-        <div class="count-pill">${sites.length} site${sites.length !== 1 ? 's' : ''}</div>
-      </div>
-
-      <div class="grid">
-        ${cards || `
-          <div class="empty">
-            <div class="empty-icon">📡</div>
-            <h3>No sites monitored yet</h3>
-            <p>Add a URL above to start tracking uptime.</p>
-          </div>
-        `}
-      </div>
-
-      <div class="section-header">
-        <div class="section-title">🖥️ VPS / SSH Monitors</div>
-        <div class="count-pill" style="color:var(--purple);background:rgba(168,85,247,0.1);border-color:rgba(168,85,247,0.2);">${vpsList.length} server${vpsList.length !== 1 ? 's' : ''}</div>
-      </div>
-
-      <div class="grid">
-        ${vpsCards || `
-          <div class="empty">
-            <div class="empty-icon">🖥️</div>
-            <h3>No VPS monitored yet</h3>
-            <p>Add a public IP above to check SSH (port 22) availability.</p>
-          </div>
-        `}
-      </div>
-    </div>
-
-    <footer>PingWatch &mdash; checks every <span>10 seconds</span> · logs saved to <span>logs.txt</span></footer>
-
-    <script>
-      // ── Smart auto-refresh: pauses while user is typing ──
-      const REFRESH_SECS = 10;
-      let countdown = REFRESH_SECS;
-      let paused    = false;
-      let timer     = null;
-
-      const badge = document.getElementById('refreshBadge');
-
-      function updateBadge() {
-        if (paused) {
-          badge.textContent = '⏸ Paused';
-          badge.style.color = 'var(--yellow)';
-        } else {
-          badge.textContent = '⟳ Refresh in ' + countdown + 's';
-          badge.style.color = '';
-        }
-      }
-
-      function startTimer() {
-        clearInterval(timer);
-        timer = setInterval(() => {
-          if (paused) return;
-          countdown--;
-          updateBadge();
-          if (countdown <= 0) window.location.reload();
-        }, 1000);
-      }
-
-      function pauseRefresh() {
-        paused = true;
-        updateBadge();
-      }
-
-      function resumeRefresh() {
-        paused    = false;
-        countdown = REFRESH_SECS;
-        updateBadge();
-      }
-
-      // Pause on any input focus, resume on blur
-      document.querySelectorAll('input').forEach(el => {
-        el.addEventListener('focus', pauseRefresh);
-        el.addEventListener('blur',  resumeRefresh);
-      });
-
-      updateBadge();
-      startTimer();
-    </script>
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
   </body>
   </html>
   `;
@@ -907,43 +549,19 @@ app.post("/add-site", (req, res) => {
   res.redirect("/");
 });
 
-<<<<<<< HEAD
-=======
-// Remove site
-app.post("/remove-site", (req, res) => {
-  const raw = req.body.site.trim();
-  const url = raw.startsWith("http") ? raw : `https://${raw}`;
-
-  sites = sites.filter(s => s !== url);
-  delete stats[url];
-  delete prevStatus[url];
-
-  res.redirect("/");
-});
-
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
 // Add VPS
 app.post("/add-vps", (req, res) => {
   const ip = req.body.ip.trim();
 
-<<<<<<< HEAD
   if (!vpsList.includes(ip)) {
-=======
-  if (ip && !vpsList.includes(ip)) {
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
     vpsList.push(ip);
     vpsStats[ip] = {
       total: 0,
       failures: 0,
       lastStatus: "UNKNOWN",
       lastResponse: "N/A",
-<<<<<<< HEAD
       wasDown: false,
     };
-=======
-    };
-    vpsPrevStatus[ip] = "UNKNOWN";
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
 
     // Immediate first check
     checkVPS(ip);
@@ -952,23 +570,10 @@ app.post("/add-vps", (req, res) => {
   res.redirect("/");
 });
 
-<<<<<<< HEAD
-=======
-// Remove VPS
-app.post("/remove-vps", (req, res) => {
-  const ip = req.body.ip.trim();
-
-  vpsList = vpsList.filter(v => v !== ip);
-  delete vpsStats[ip];
-  delete vpsPrevStatus[ip];
-
-  res.redirect("/");
-});
-
->>>>>>> 21289ff0daa66190b2c379e09d706b6d7c26e395
 // Health route (important for Render)
 app.get("/health", (req, res) => res.send("OK"));
 
 app.listen(PORT, () => {
   console.log(`🌐 Running on port ${PORT}`);
 });
+
