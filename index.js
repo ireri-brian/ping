@@ -1,6 +1,7 @@
 // index.js
 const axios = require("axios");
 const express = require("express");
+const net = require("net");
 const readline = require("readline");
 const fs = require("fs");
 
@@ -19,11 +20,17 @@ const rl = readline.createInterface({
   output: process.stdout
 });
 
-rl.question("Enter website URLs (comma separated): ", (input) => {
+rl.question("Enter website URLs (comma separated): ", (siteInput) => {
 
-  const sites = input.split(",").map(s =>
+  const sites = siteInput.split(",").map(s =>
     s.trim().startsWith("http") ? s.trim() : "https://" + s.trim()
-  );
+  ).filter(s => s !== "https://");
+
+  rl.question("Enter VPS IPs to monitor SSH (comma separated, or press Enter to skip): ", (vpsInput) => {
+
+  const vpsList = vpsInput.trim()
+    ? vpsInput.split(",").map(s => s.trim()).filter(Boolean)
+    : [];
 
   console.log("\nMonitoring started every 10 seconds...\n");
 
@@ -34,6 +41,16 @@ rl.question("Enter website URLs (comma separated): ", (input) => {
       total: 0,
       failures: 0,
       lastStatus: "UNKNOWN"
+    };
+  });
+
+  const vpsStats = {};
+  vpsList.forEach(ip => {
+    vpsStats[ip] = {
+      total: 0,
+      failures: 0,
+      lastStatus: "UNKNOWN",
+      wasDown: false
     };
   });
 
@@ -75,22 +92,100 @@ rl.question("Enter website URLs (comma separated): ", (input) => {
     console.log(`Uptime: ${uptime}%\n`);
   }
 
+  // Function to check a VPS via TCP port 22
+  async function checkVPS(ip) {
+    const start = Date.now();
+    const time = new Date().toLocaleTimeString();
+    vpsStats[ip].total++;
+
+    return new Promise((resolve) => {
+      const socket = new net.Socket();
+      socket.setTimeout(8000);
+
+      socket.on("connect", () => {
+        const ms = Date.now() - start;
+
+        if (vpsStats[ip].lastStatus === "OFFLINE" || vpsStats[ip].wasDown) {
+          console.log(`🟢 VPS RECOVERED: ${ip} SSH back online`);
+          if (bot) bot.sendMessage(TELEGRAM_CHAT_ID, `🟢 VPS RECOVERED: ${ip} SSH back online`);
+          vpsStats[ip].wasDown = false;
+        }
+
+        vpsStats[ip].lastStatus = "ONLINE";
+        console.log(`[${time}] VPS ${ip} ✅ SSH ONLINE - ${ms}ms`);
+        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH ONLINE (${ms}ms)\n`);
+
+        const uptime = ((vpsStats[ip].total - vpsStats[ip].failures) / vpsStats[ip].total * 100).toFixed(2);
+        console.log(`VPS Uptime: ${uptime}%\n`);
+
+        socket.destroy();
+        resolve();
+      });
+
+      socket.on("timeout", () => {
+        vpsStats[ip].failures++;
+
+        if (vpsStats[ip].lastStatus === "ONLINE" || vpsStats[ip].lastStatus === "UNKNOWN") {
+          console.log(`🚨 VPS DOWN: ${ip} SSH unreachable (timeout)`);
+          if (bot) bot.sendMessage(TELEGRAM_CHAT_ID, `🚨 VPS DOWN: ${ip} SSH unreachable`);
+        }
+
+        vpsStats[ip].lastStatus = "OFFLINE";
+        vpsStats[ip].wasDown = true;
+        console.log(`[${time}] VPS ${ip} ❌ SSH OFFLINE (timeout)`);
+        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH OFFLINE (timeout)\n`);
+
+        const uptime = ((vpsStats[ip].total - vpsStats[ip].failures) / vpsStats[ip].total * 100).toFixed(2);
+        console.log(`VPS Uptime: ${uptime}%\n`);
+
+        socket.destroy();
+        resolve();
+      });
+
+      socket.on("error", () => {
+        vpsStats[ip].failures++;
+
+        if (vpsStats[ip].lastStatus === "ONLINE" || vpsStats[ip].lastStatus === "UNKNOWN") {
+          console.log(`🚨 VPS DOWN: ${ip} SSH connection refused`);
+          if (bot) bot.sendMessage(TELEGRAM_CHAT_ID, `🚨 VPS DOWN: ${ip} SSH refused`);
+        }
+
+        vpsStats[ip].lastStatus = "OFFLINE";
+        vpsStats[ip].wasDown = true;
+        console.log(`[${time}] VPS ${ip} ❌ SSH OFFLINE (error)`);
+        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH OFFLINE (error)\n`);
+
+        const uptime = ((vpsStats[ip].total - vpsStats[ip].failures) / vpsStats[ip].total * 100).toFixed(2);
+        console.log(`VPS Uptime: ${uptime}%\n`);
+
+        socket.destroy();
+        resolve();
+      });
+
+      socket.connect(22, ip);
+    });
+  }
+
   // Run every 10 seconds
   setInterval(() => {
     sites.forEach(site => checkSite(site));
+    vpsList.forEach(ip => checkVPS(ip));
   }, 10000);
 
   // First run immediately
   sites.forEach(site => checkSite(site));
+  vpsList.forEach(ip => checkVPS(ip));
 
   // Web dashboard
   const app = express();
   app.get("/", (req, res) => {
     let html = "<h1>Uptime Monitor Dashboard</h1>";
+
+    // Site stats
     for (let site in stats) {
       const uptime = ((stats[site].total - stats[site].failures) / stats[site].total * 100 || 0).toFixed(2);
       html += `
-        <h3>${site}</h3>
+        <h3>🌐 ${site}</h3>
         <p>Status: ${stats[site].lastStatus}</p>
         <p>Total Checks: ${stats[site].total}</p>
         <p>Failures: ${stats[site].failures}</p>
@@ -98,6 +193,20 @@ rl.question("Enter website URLs (comma separated): ", (input) => {
         <hr>
       `;
     }
+
+    // VPS stats
+    for (let ip in vpsStats) {
+      const uptime = ((vpsStats[ip].total - vpsStats[ip].failures) / vpsStats[ip].total * 100 || 0).toFixed(2);
+      html += `
+        <h3>🖥️ VPS ${ip} (SSH:22)</h3>
+        <p>Status: ${vpsStats[ip].lastStatus}</p>
+        <p>Total Checks: ${vpsStats[ip].total}</p>
+        <p>Failures: ${vpsStats[ip].failures}</p>
+        <p>Uptime: ${uptime}%</p>
+        <hr>
+      `;
+    }
+
     res.send(html);
   });
 
@@ -105,4 +214,5 @@ rl.question("Enter website URLs (comma separated): ", (input) => {
     console.log("🌐 Dashboard running at http://localhost:3000");
   });
 
-});
+  }); // end VPS question
+}); // end site question

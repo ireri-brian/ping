@@ -1,6 +1,7 @@
 // server.js
 const express = require("express");
 const axios = require("axios");
+const net = require("net");
 const fs = require("fs");
 const bodyParser = require("body-parser");
 
@@ -13,6 +14,10 @@ app.use(bodyParser.json());
 // In-memory storage
 let sites = [];
 let stats = {};
+
+// VPS storage (SSH port checks)
+let vpsList = [];
+let vpsStats = {};
 
 // Check a single site
 async function checkSite(site) {
@@ -37,9 +42,60 @@ async function checkSite(site) {
   }
 }
 
+// Check a single VPS via TCP port 22 (SSH)
+async function checkVPS(ip) {
+  const start = Date.now();
+  const time = new Date().toLocaleTimeString();
+  vpsStats[ip].total++;
+
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    socket.setTimeout(8000);
+
+    socket.on("connect", () => {
+      const ms = Date.now() - start;
+      vpsStats[ip].lastStatus = "ONLINE";
+      vpsStats[ip].lastResponse = `${ms}ms`;
+
+      // Detect recovery
+      if (vpsStats[ip].wasDown) {
+        vpsStats[ip].wasDown = false;
+        fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH RECOVERED\n`);
+      }
+
+      fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH ONLINE (${ms}ms)\n`);
+      socket.destroy();
+      resolve();
+    });
+
+    socket.on("timeout", () => {
+      vpsStats[ip].failures++;
+      vpsStats[ip].lastStatus = "OFFLINE";
+      vpsStats[ip].lastResponse = "Timeout";
+      vpsStats[ip].wasDown = true;
+      fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH OFFLINE (timeout)\n`);
+      socket.destroy();
+      resolve();
+    });
+
+    socket.on("error", () => {
+      vpsStats[ip].failures++;
+      vpsStats[ip].lastStatus = "OFFLINE";
+      vpsStats[ip].lastResponse = "Refused";
+      vpsStats[ip].wasDown = true;
+      fs.appendFileSync("logs.txt", `[${time}] VPS ${ip} SSH OFFLINE (error)\n`);
+      socket.destroy();
+      resolve();
+    });
+
+    socket.connect(22, ip);
+  });
+}
+
 // Run checks every 10 seconds
 setInterval(() => {
   sites.forEach(site => checkSite(site));
+  vpsList.forEach(ip => checkVPS(ip));
 }, 10000);
 
 // Dashboard
@@ -61,11 +117,40 @@ app.get("/", (req, res) => {
 
     cards += `
       <div class="card">
+        <div class="badge">🌐 HTTP</div>
         <div class="url">${site}</div>
         <div class="status ${statusClass}">${s.lastStatus}</div>
         <div class="meta">Last Response: ${s.lastResponse}</div>
         <div class="meta">Checks: ${s.total}</div>
         <div class="meta">Failures: ${s.failures}</div>
+        <div class="meta">Uptime: ${uptime}%</div>
+      </div>
+    `;
+  }
+
+  // VPS SSH cards
+  for (let ip of vpsList) {
+    const v = vpsStats[ip];
+    const uptime = v.total
+      ? (((v.total - v.failures) / v.total) * 100).toFixed(2)
+      : "0.00";
+
+    const statusClass =
+      v.lastStatus === "ONLINE"
+        ? "up"
+        : v.lastStatus === "OFFLINE"
+        ? "down"
+        : "unknown";
+
+    cards += `
+      <div class="card vps-card">
+        <div class="badge vps-badge">🖥️ VPS SSH</div>
+        <div class="url">${ip}</div>
+        <div class="status ${statusClass}">${v.lastStatus}</div>
+        <div class="meta">Port: 22 (SSH)</div>
+        <div class="meta">Last Response: ${v.lastResponse}</div>
+        <div class="meta">Checks: ${v.total}</div>
+        <div class="meta">Failures: ${v.failures}</div>
         <div class="meta">Uptime: ${uptime}%</div>
       </div>
     `;
@@ -131,6 +216,27 @@ app.get("/", (req, res) => {
       .down { color: #ef4444; }
       .unknown { color: #facc15; }
 
+      .badge {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: bold;
+        margin-bottom: 8px;
+        background: rgba(34,197,94,0.15);
+        color: #22c55e;
+        letter-spacing: 0.5px;
+      }
+
+      .vps-badge {
+        background: rgba(168,85,247,0.15);
+        color: #a855f7;
+      }
+
+      .vps-card {
+        border-left: 3px solid #a855f7;
+      }
+
       .meta { font-size: 14px; opacity: 0.9; }
       footer { text-align: center; margin-top: 25px; font-size: 12px; opacity: 0.6; }
     </style>
@@ -138,16 +244,22 @@ app.get("/", (req, res) => {
   <body>
     <h1>🚀 Uptime Monitor</h1>
 
-    <form method="POST" action="/add-site">
-      <input name="site" placeholder="https://example.com" required />
-      <button type="submit">Add Site</button>
-    </form>
-
-    <div class="grid">
-      ${cards || "<p style='text-align:center'>No sites added yet.</p>"}
+    <div style="display:flex; justify-content:center; gap:15px; flex-wrap:wrap; margin-bottom:25px;">
+      <form method="POST" action="/add-site" style="display:flex; gap:10px; margin:0;">
+        <input name="site" placeholder="https://example.com" required />
+        <button type="submit">🌐 Add Site</button>
+      </form>
+      <form method="POST" action="/add-vps" style="display:flex; gap:10px; margin:0;">
+        <input name="ip" placeholder="123.45.67.89 (VPS IP)" required />
+        <button type="submit" style="background:#a855f7;">🖥️ Add VPS</button>
+      </form>
     </div>
 
-    <footer>Auto-refresh every 10 seconds</footer>
+    <div class="grid">
+      ${cards || "<p style='text-align:center'>No sites or VPS added yet.</p>"}
+    </div>
+
+    <footer>Auto-refresh every 10 seconds &bull; Sites checked via HTTP &bull; VPS checked via SSH port 22</footer>
   </body>
   </html>
   `;
@@ -171,6 +283,27 @@ app.post("/add-site", (req, res) => {
 
     // Immediate first check
     checkSite(url);
+  }
+
+  res.redirect("/");
+});
+
+// Add VPS
+app.post("/add-vps", (req, res) => {
+  const ip = req.body.ip.trim();
+
+  if (!vpsList.includes(ip)) {
+    vpsList.push(ip);
+    vpsStats[ip] = {
+      total: 0,
+      failures: 0,
+      lastStatus: "UNKNOWN",
+      lastResponse: "N/A",
+      wasDown: false,
+    };
+
+    // Immediate first check
+    checkVPS(ip);
   }
 
   res.redirect("/");
